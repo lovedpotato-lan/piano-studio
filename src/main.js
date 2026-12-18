@@ -1,3 +1,4 @@
+import {pdfScore} from './pdf'
 import {demo,timeline,portable,validate,xml,clip,name,span} from './music'
 import {keyboard} from './hands'
 import {engrave} from './score'
@@ -6,15 +7,15 @@ const $=id=>document.getElementById(id),all=q=>[...document.querySelectorAll(q)]
 const icons={play:'M6 4L20 12 6 20Z',pause:'M6 4h4v16H6zM14 4h4v16h-4z',prev:'M5 5v14M19 5L8 12l11 7z',next:'M19 5v14M5 5l11 7-11 7z',metro:'M4 20L9 4h6l5 16zM12 16l7-12M8 16h8',loop:'M4 10V8q0-3 3-3h12l-3-3m3 3-3 3M20 14v2q0 3-3 3H5l3 3m-3-3 3-3',edit:'M4 16L16 4l4 4L8 20H4zM13 7l4 4M13 20h8',prefs:'M3 6h4m4 0h10M3 17h10m4 0h4M7 3h4v6H7zM13 14h4v6h-4z'}
 function icon(k){return '<svg width="22" height="22" viewBox="0 0 24 24" fill="'+(['play','pause','next','prev'].includes(k)?'currentColor':'none')+'" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="'+icons[k]+'"/></svg>'}
 for(let k of Object.keys(icons))if($(k))$(k).insertAdjacentHTML('afterbegin',icon(k))
-let opt={opacity:.75,names:true,fingers:true,hints:true,paper:false,met:false,volume:.45,countin:false,pedal:true,speed:100,...JSON.parse(localStorage.options||'{}')}
+let opt={opacity:.75,names:true,fingers:true,hints:true,paper:false,met:false,volume:.45,countin:false,pedal:true,tempo:null,...JSON.parse(localStorage.options||'{}')}
+delete opt.speed
 let piano=keyboard($('piano')),song,tl,pos=0,index=0,mode=2,loop=null,reps=0,playing=false,origin=0,offset=0,rate=1,prepared=0
 let pageKey='',paint,beatKey='',stamp='',timer,frame,db,id,saveTimer,noticeTimer
-function toast(s){$('toast').hidden=false;$('toast').textContent=s;clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>$('toast').hidden=true,4000)}
+function toast(s){$('toast').hidden=false;$('toast').textContent=s;clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>$('toast').hidden=true,1800)}
 function barAt(t){return Math.max(0,song.bars.findIndex(b=>t<b.end-.000001))}
 function fmt(t){return Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0')}
 function apply(){
- localStorage.options=JSON.stringify(opt);$('speed').value=opt.speed
- $('percent').textContent=opt.speed+'%'
+ localStorage.options=JSON.stringify(opt)
  document.body.classList.toggle('paper',opt.paper);document.body.classList.toggle('nonames',!opt.names)
  $('metro').classList.toggle('on',opt.met);$('loop').classList.toggle('on',!!loop)
  all('[data-mode]').forEach(el=>{el.classList.toggle('on',+el.dataset.mode===mode);el.setAttribute('aria-pressed',+el.dataset.mode===mode)})
@@ -39,11 +40,11 @@ function render(instant=false){
  if(stamp!==s||instant){
  stamp=s;paint?.(index,beat,active)
  $('position').textContent='第 '+(index+1)+' / '+song.bars.length+' 小节'+(loop?'　循环 '+(reps+1)+(loop.times?' / '+loop.times:''):'')
- $('bpm').textContent=Math.round(b.bpm*opt.speed/100)+' BPM'
+ syncTempo(b)
  $('beats').innerHTML=Array.from({length:b.beats},(_,i)=>'<i class="'+(i===beatStep?'now':'')+'"></i>').join('')
  $('ped').textContent=opt.pedal&&b.pedal?'Ped.':''
  }
- $('time').textContent=fmt(t*100/opt.speed)+' / '+fmt(tl.time*100/opt.speed)
+ $('time').textContent=fmt(t)+' / '+fmt(tl.time)
  $('scrub').value=t;piano.draw(t,active,mode,opt,instant)
 }
 function locate(i,t=0){
@@ -57,7 +58,7 @@ function seek(t){
  if(loop&&(pos<locate(loop.a)||pos>=song.bars[loop.b].end)){loop=null;apply()}
  render(true);remember();if(was)play(false)
 }
-function remember(){if(id)localStorage['pos'+id]=pos}
+function remember(){if(id){let i=barAt(Math.min(pos,tl.time-.001)),b=song.bars[i];localStorage['pos'+id]=pos;localStorage['beat'+id]=JSON.stringify([i,(pos-b.start)/b.sec])}}
 function pause(){
  if(playing)pos=clip(offset+Math.max(0,clock()-origin)*rate,0,tl.time-.001)
  playing=false;clearInterval(timer);cancelAnimationFrame(frame);reset()
@@ -80,7 +81,7 @@ function schedule(){
  prepared=hi
 }
 function begin(countin){
- playing=true;reset();offset=pos;rate=opt.speed/100;prepared=pos
+ playing=true;reset();offset=pos;rate=1;prepared=pos
  let b=song.bars[barAt(pos)],unit=b.sec*4/b.unit/rate
  origin=clock()+.045
  if(countin){
@@ -99,7 +100,7 @@ function begin(countin){
  pause()
  if(loop&&(!loop.times||reps+1<loop.times)){
  reps++;pos=locate(loop.a)
- if(loop.step){opt.speed=Math.min(125,opt.speed+5);apply()}
+ if(loop.step)retime(Math.min(200,(opt.tempo??song.bars[loop.a].bpm)+5))
  begin(false);return
  }
  pos=loop?locate(loop.a):0;reps=0;render(true);remember();return
@@ -109,12 +110,44 @@ function begin(countin){
  tick()
 }
 async function play(countin=true){
- try{await unlock();if(!playing)begin(countin&&opt.countin)}catch(e){pause();toast('无法开启声音，请再点一次播放');console.error(e)}
+ if(opt.tempo===0){toast('0 BPM 已暂停，请调高速度或点原速');return}
+ try{await unlock();if(!playing&&opt.tempo!==0)begin(countin&&opt.countin)}catch(e){pause();toast('无法开启声音，请再点一次播放');console.error(e)}
 }
 $('play').onclick=()=>playing?pause():play()
 $('prev').onclick=()=>seekBar(index-1);$('next').onclick=()=>seekBar(index+1)
 $('scrub').oninput=e=>seek(+e.target.value)
-$('speed').oninput=e=>{opt.speed=+e.target.value;apply();seek(pos)}
+function syncTempo(b){
+ const value=opt.tempo??Math.min(b.bpm,200)
+ if(document.activeElement!==$('bpm'))$('bpm').value=value
+ $('speed').value=value
+ $('natural').classList.toggle('on',opt.tempo===null)
+ $('natural').textContent=opt.tempo===0?'恢复原速':'原速'
+ $('play').setAttribute('title',value===0?'0 BPM，已暂停':playing?'暂停':'播放')
+}
+function retime(value){
+ let b=song.bars[barAt(pos)],beat=(pos-b.start)/b.sec
+ opt.tempo=value
+ tl=timeline(song,opt.tempo)
+ pos=b.start+beat*b.sec
+ $('scrub').max=tl.time
+ localStorage.options=JSON.stringify(opt)
+ render(true);remember()
+}
+function setTempo(value){
+ const was=playing
+ pause()
+ retime(value===null?null:clip(Math.round(value),0,200))
+ if(was&&opt.tempo!==0)play(false)
+}
+$('speed').oninput=e=>setTempo(+e.target.value)
+$('bpm').onchange=e=>{
+ let field=e.target
+ if(field.value!=='')setTempo(+field.value)
+ field.value=opt.tempo??Math.min(song.bars[index].bpm,200)
+}
+$('bpm').onkeydown=e=>{if(e.key==='Enter')e.target.blur()}
+$('bpm').onfocus=e=>e.target.select()
+$('natural').onclick=()=>setTempo(null)
 $('metro').onclick=()=>{opt.met=!opt.met;apply();seek(pos)}
 all('[data-mode]').forEach(btn=>btn.onclick=()=>{mode=+btn.dataset.mode;apply();seek(pos)})
 window.onresize=()=>{piano.size();pageKey='';if(song)render(true)}
@@ -130,13 +163,13 @@ function panel(title,html,wide=false){
 function close(){$('panel').close();render(true)}
 $('close').onclick=close
 $('prefs').onclick=()=>{
- panel('练习设置','<div class="row">'+Object.entries({countin:'预备一小节',names:'键名',fingers:'指法数字',hints:'下一音提示',paper:'白底乐谱',pedal:'踏板标记'}).map(([k,v])=>'<label><input id="'+k+'" type="checkbox" '+(opt[k]?'checked':'')+'>'+v+'</label>').join('')+'</div><div class="row"><label>双手不透明度<input id="opacity" type="range" min="0" max="1" step=".05" value="'+opt.opacity+'"></label><label>节拍器音量<input id="volume" type="range" min="0" max="1" step=".05" value="'+opt.volume+'"></label></div><p>指法数字从拇指 1 到小指 5。左手蓝色，右手橙色。轻点乐谱可跳到该音。自动指法供参考，请以老师示范为准。</p><p id="offline"></p><a href="licenses.txt" target="_blank">开源组件</a>')
+ panel('练习设置','<div class="row">'+Object.entries({countin:'预备一小节',names:'键名',fingers:'指法数字',hints:'下一音提示',paper:'白底乐谱',pedal:'踏板标记'}).map(([k,v])=>'<label><input id="'+k+'" type="checkbox" '+(opt[k]?'checked':'')+'>'+v+'</label>').join('')+'</div><div class="row"><label>双手不透明度<input id="opacity" type="range" min="0" max="1" step=".05" value="'+opt.opacity+'"></label><label>节拍器音量<input id="volume" type="range" min="0" max="1" step=".05" value="'+opt.volume+'"></label></div><p>指法数字从拇指 1 到小指 5。左手蓝色，右手橙色。轻点乐谱可跳到该音。自动指法供参考，请以老师示范为准。</p><p id="offline"></p><p>琴伴 2.0　<a href="update.html">检查更新</a></p><a href="licenses.txt" target="_blank">开源组件</a>')
  all('#body input').forEach(el=>el.oninput=()=>{opt[el.id]=el.type==='checkbox'?el.checked:+el.value;apply();render(true)})
  $('offline').textContent=navigator.serviceWorker?.controller?'已缓存，可离线练习':'首次联网打开后，请等待离线缓存完成。'
 }
 $('loop').onclick=()=>{
  let a=loop?.a??index,b=loop?.b??Math.min(index+3,song.bars.length-1)
- panel('分段循环','<div class="row">从第 <input id="a" type="number" min="1" value="'+(a+1)+'"> 到第 <input id="b" type="number" min="1" value="'+(b+1)+'"> 小节</div><div class="row">次数 <input id="times" type="number" min="0" value="'+(loop?.times||0)+'"> 0 为无限次</div><div class="row"><label><input type="checkbox" id="step" '+(loop?.step?'checked':'')+'>每轮提速 5%，最高 125%</label></div><div class="row"><button id="clear">取消循环</button><button class="primary" id="set">回到起点</button></div><p id="loopError"></p>')
+ panel('分段循环','<div class="row">从第 <input id="a" type="number" min="1" value="'+(a+1)+'"> 到第 <input id="b" type="number" min="1" value="'+(b+1)+'"> 小节</div><div class="row">次数 <input id="times" type="number" min="0" value="'+(loop?.times||0)+'"> 0 为无限次</div><div class="row"><label><input type="checkbox" id="step" '+(loop?.step?'checked':'')+'>每轮提速 5 BPM，最高 200 BPM</label></div><div class="row"><button id="clear">取消循环</button><button class="primary" id="set">回到起点</button></div><p id="loopError"></p>')
  $('clear').onclick=()=>{loop=null;apply();close()}
  $('set').onclick=()=>{
  let a=+$('a').value-1,b=+$('b').value-1,times=+$('times').value
@@ -146,7 +179,7 @@ $('loop').onclick=()=>{
 }
 function request(key,value){
  return new Promise((resolve,reject)=>{
- if(!db)return reject(Error('浏览器本地储存不可用'))
+ if(!db)return reject(Error('请允许浏览器在本机保存数据'))
  let tx=db.transaction('songs',value?'readwrite':'readonly'),store=tx.objectStore('songs')
  let req=value?store.put(value,key):key?store.get(key):store.getAllKeys()
  tx.oncomplete=()=>resolve(req.result);tx.onabort=()=>reject(tx.error)
@@ -157,38 +190,87 @@ async function save(){
 }
 function load(s,k){
  validate(s);pause();id=k;song=s;mode=2;loop=null;reps=0
- tl=timeline(song);pos=clip(+localStorage['pos'+id]||0,0,tl.time-.001)
+ tl=timeline(song,opt.tempo);pos=clip(+localStorage['pos'+id]||0,0,tl.time-.001)
  $('title').textContent=s.title;$('scrub').max=tl.time
+ let saved=JSON.parse(localStorage['beat'+id]||'null')
+ if(saved)pos=clip(locate(...saved),0,tl.time-.001)
  localStorage.current=id;piano.setup(tl.all);apply();render(true)
 }
 function download(data,title){
  let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}))
  a.download=title+'.piano.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
 }
+async function refreshSongs(){
+ const list=$('songs')
+ try{
+ const ids=await request()
+ let rows=await Promise.all(ids.map(async k=>[k,JSON.parse(await request(k))]))
+ if(!list?.isConnected)return
+ list.replaceChildren()
+ rows.sort(([a],[b])=>Number(b===id)-Number(a===id))
+ for(let [k,s] of rows){
+ let el=document.createElement('button');el.className='song'+(k===id?' on':'')
+ el.textContent=s.title+'　'+s.bars.length+' 小节'
+ el.onclick=()=>{load(s,k);close()}
+ list.append(el)
+ }
+ }catch{if($('status'))$('status').textContent='无法读取曲库，请允许此网站在设备上保存数据。'}
+}
 $('library').onclick=async()=>{
- panel('我的曲库','<div id="songs"></div><div class="row"><button class="primary" id="import">导入曲目</button><input type="file" hidden id="file"><button id="export">导出当前曲目</button><button id="backup">备份曲库</button></div><p id="status"></p><p>可导入练习包、MusicXML 或 MXL。PDF 请先在 Mac 上双击「PDF 识谱.command」。导入后仅保存在此设备，换设备前请导出备份。</p><p>iPad 请用 Safari 打开，点「分享」并选择「添加到主屏幕」，再从主屏幕进入并导入。</p>')
- $('import').onclick=()=>$('file').click()
+ panel('我的曲库','<div class="row"><button class="primary" id="import">导入 PDF 或曲目</button><input type="file" accept=".pdf,.json,.mxl,.xml,.musicxml" hidden id="file"><button id="refresh">刷新曲库</button></div><p id="status" role="status"></p><div id="songs"></div><div class="row"><button id="export">导出当前曲目</button><button id="backup">备份曲库</button></div><p>选择或拖入矢量 PDF、练习包、MusicXML 或 MXL。识别在本机完成，导入后自动打开并保存。扫描件和其他版式请在 Mac 上用「PDF 识谱.command」转换。</p><p>换设备时，请先导出曲目。iPad 请从主屏幕打开应用后导入。</p>')
+ const fileInput=$('file'),status=$('status')
+ $('refresh').onclick=async()=>{await refreshSongs();status.textContent='已刷新本机曲库'}
+ $('import').onclick=()=>fileInput.click()
  $('export').onclick=()=>download(portable(song),song.title)
  $('backup').onclick=async()=>{let songs=await Promise.all((await request()).map(async k=>JSON.parse(await request(k))));download(JSON.stringify({songs}),'琴伴备份')}
- $('file').onchange=async e=>{
- let file=e.target.files[0];if(!file)return
- $('status').textContent='正在读取…'
+ let busy=false
+ async function ingest(file){
+ if(!file||busy)return
+ busy=true;fileInput.value=''
+ const buttons=all('#panel button')
+ buttons.forEach(el=>el.disabled=true)
+ status.textContent='正在读取…'
  try{
  if(file.size>90000000)throw Error('文件过大，请拆分后导入')
- if(/\.pdf$/i.test(file.name))throw Error('请在 Mac 上运行「PDF 识谱.command」，再导入生成的练习包。')
- let data=/\.json$/i.test(file.name)?JSON.parse(await file.text()):xml(new Uint8Array(await file.arrayBuffer()),file.name.replace(/\.[^.]+$/,''))
+ let data
+ if(/\.pdf$/i.test(file.name)){
+ try{data=await pdfScore(file,message=>status.textContent=message);validate(data)}
+ catch{throw Error('此 PDF 版式暂不支持直接识别。请在 Mac 用「PDF 识谱.command」转换，再选生成的 .piano.json。')}
+ }else{
+ data=/\.json$/i.test(file.name)?JSON.parse(await file.text()):xml(new Uint8Array(await file.arrayBuffer()),file.name.replace(/\.[^.]+$/,''))
+ }
  if(data.mxl)data={...xml(Uint8Array.from(atob(data.mxl),c=>c.charCodeAt(0)),data.title),pages:data.pages,title:data.title}
  let list=data.songs||[data];list.forEach(validate)
- for(let s of list){load(s,crypto.randomUUID());await save()}
- close();toast('已导入 '+list.length+' 首曲目')
- }catch(e){$('status').textContent='导入失败 · '+e.message}
+ if(!list.length)throw Error('没有可以导入的曲目')
+ if(list.length===1){
+ const s=list[0]
+ for(const key of await request()){
+ const prior=JSON.parse(await request(key))
+ if(prior.title===s.title&&portable(prior)===portable(s)){
+ load(prior,key);close();toast('已打开曲库中的同一份乐谱');return
  }
- try{for(let k of (await request()).reverse()){
- let s=JSON.parse(await request(k)),el=document.createElement('button');el.className='song'+(k===id?' on':'')
- el.textContent=s.title+'　'+s.bars.length+' 小节';el.onclick=()=>{load(s,k);close()}
- $('songs')?.append(el)
- }}catch{}
+ }
+ }
+ let keys=list.map(()=>crypto.randomUUID())
+ for(let [j,s] of list.entries())await request(keys[j],portable(s))
+ load(list.at(-1),keys.at(-1));close()
+ toast('已保存 · '+song.bars.length+' 小节')
+ }catch(e){status.textContent='导入失败 · '+e.message}
+ finally{busy=false;buttons.forEach(el=>el.disabled=false)}
+ }
+ fileInput.onchange=e=>ingest(e.target.files[0])
+ $('panel').oncancel=e=>{if(busy)e.preventDefault()}
+ $('panel').ondrop=e=>{e.preventDefault();ingest(e.dataTransfer.files[0])}
+ await refreshSongs()
 }
+window.ondragover=e=>e.preventDefault()
+window.ondrop=e=>{
+ e.preventDefault()
+ if($('panel').open)return
+ $('library').click()
+ $('panel').ondrop(e)
+}
+window.addEventListener('storage',()=>{if($('panel').open&&$('songs'))refreshSongs()})
 $('edit').onclick=()=>editor(index)
 function editor(i,selected=0){
  let b=song.bars[i],pg=clip(b.page||1,1,song.pages?.length||1)
@@ -216,7 +298,7 @@ function editor(i,selected=0){
  if(action==='add')b.n.push(v);else b.n[selected]=v
  }else{if(!confirm('删除所选音符？'))return;b.n.splice(selected,1)}
  b.n.sort((a,b)=>a.t-b.t||a.h-b.h||a.p-b.p)
- tl=timeline(song);piano.setup(tl.all);pageKey='';pos=b.start;render(true);await save();editor(i,Math.max(0,b.n.indexOf(v)));$('msg').textContent='修改已保存。'
+ tl=timeline(song,opt.tempo);piano.setup(tl.all);pageKey='';pos=b.start;render(true);await save();editor(i,Math.max(0,b.n.indexOf(v)));$('msg').textContent='修改已保存。'
  }
 }
 async function start(){
@@ -226,6 +308,14 @@ async function start(){
  k=localStorage.current||'demo';s=JSON.parse(await request(k)||'null')
  }catch{}
  if(s)load(s,k);else{load(demo(),'demo');await save()}
- if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('./sw.js').catch(()=>toast('离线资源未就绪，请联网重试'))
+ if('serviceWorker' in navigator&&location.protocol!=='file:'){
+ const sw=navigator.serviceWorker
+ const before=sw.controller
+ sw.addEventListener('controllerchange',()=>{
+ if(before&&!playing&&!$('panel').open){remember();location.reload()}
+ else if(before)toast('新版本已就绪，刷新页面即可使用')
+ })
+ sw.register('./sw.js',{updateViaCache:'none'}).then(reg=>reg.update()).catch(()=>{})
+}
 }
 start()

@@ -1,0 +1,22 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="icon.png"><title>打开新版琴伴</title>
+<style>body{font:18px system-ui;background:#101020;color:#f4f3ff;display:grid;justify-items:center;margin:22vh auto;gap:12px}img{border-radius:14px;width:66px}a{color:#c0b5ff}</style>
+<img src="icon.png" alt=""><p id="message">正在检查琴伴更新…</p><a href="./">打开琴伴</a>
+<script>
+async function update(){
+ if('serviceWorker' in navigator){
+ const sw=navigator.serviceWorker
+ const r=await sw.register('./sw.js',{updateViaCache:'none'})
+ await r.update()
+ const worker=r.installing||r.waiting||r.active
+ if(worker&&worker.state!=='activated')await new Promise((ok,no)=>{
+ worker.addEventListener('statechange',()=>{
+ if(worker.state==='activated')ok()
+ if(worker.state==='redundant')no()
+ })
+ setTimeout(no,30000)
+ })
+ }
+ location.replace('./')
+}
+update().catch(()=>document.getElementById('message').textContent='暂时无法更新。请检查网络，或打开已缓存的版本。')
+</script></html>

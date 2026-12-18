@@ -8,7 +8,7 @@
 <div class="controls">
  <div class="transport"><button id="prev" aria-label="上一小节"></button><button id="play" aria-label="播放"></button><button id="next" aria-label="下一小节"></button></div>
  <div id="modes"><button data-mode="1">左手</button><button data-mode="2">双手</button><button data-mode="0">右手</button></div>
- <div class="speed"><div><strong id="percent"></strong><span id="bpm"></span></div><input id="speed" type="range" min="25" max="125" step="5" value="100" aria-label="速度"></div>
+ <div class="speed"><div><label><input type="number" inputmode="numeric" min="0" max="200" step="1" id="bpm" aria-label="每分钟拍数"> BPM</label><button id="natural">原速</button></div><input id="speed" type="range" min="0" max="200" step="1" value="90" aria-label="速度 BPM"></div>
  <div class="tools"><button id="metro">节拍器</button><button id="loop">循环</button></div>
 </div></footer></main>
 <dialog id="panel"><div class="panelHead"><h2></h2><button id="close" aria-label="关闭">×</button></div><div id="body"></div></dialog>

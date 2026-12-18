@@ -85,7 +85,7 @@ function fingering(notes,h){
  for(let p of prev){
  let step=(chord[0].p-p.chord[0].p)*dir,df=fs[0]-p.fs[0]
  let c=p.cost+Math.abs(center-p.center)*.53
- if(chord[0].at-p.chord[0].at<1.4){
+ if(chord[0].scoreAt-p.chord[0].scoreAt<1.4){
  if(step&&df===0)c+=4
  if(!step&&df)c+=2
  if(step*df<0)c+=fs[0]===1||p.fs[0]===1?1.2:6
@@ -98,16 +98,16 @@ function fingering(notes,h){
  let state=prev.sort((a,b)=>a.cost-b.cost)[0]
  while(state){state.chord.forEach((n,i)=>n.finger=state.fs[i]);state=state.parent}
 }
-export function timeline(song){
- let time=0,all=[],ticks=[]
+export function timeline(song,tempo){
+ let time=0,scoreTime=0,all=[],ticks=[]
  song.bars.forEach((b,i)=>{
- b.start=time;b.sec=60/b.bpm
+ b.start=time;b.sec=60/(tempo||Math.min(200,b.bpm))
  for(let j=0;j<b.beats;j++)ticks.push({at:time+j*b.sec*4/b.unit,first:!j})
  for(let n of b.n){
- n.i=i;n.at=time+n.t*b.sec;n.end=n.at+n.d*b.sec;n.until=n.end
+ n.i=i;n.scoreAt=scoreTime+n.t*60/b.bpm;n.at=time+n.t*b.sec;n.end=n.at+n.d*b.sec;n.until=n.end
  all.push(n)
  }
- time+=span(b)*b.sec;b.end=time
+ scoreTime+=span(b)*60/b.bpm;time+=span(b)*b.sec;b.end=time
  })
  all.sort((a,b)=>a.at-b.at||a.p-b.p)
  for(let h of [0,1])fingering(all.filter(n=>n.h===h),h)
@@ -120,5 +120,5 @@ export function timeline(song){
  return {all,ticks,time}
 }
 export function portable(song){
- return JSON.stringify(song,(k,v)=>['at','end','sec','start','until','finger','i'].includes(k)?undefined:v)
+ return JSON.stringify(song,(k,v)=>['at','scoreAt','end','sec','start','until','finger','i'].includes(k)?undefined:v)
 }
