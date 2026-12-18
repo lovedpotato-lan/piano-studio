@@ -1,8 +1,69 @@
-// A piano-like struck-string bank with detuned strings, inharmonic partials and key release.
+// Salamander Grand Piano V3, Alexander Holm, CC BY 3.0. See licenses.txt.
+const clips=window.c5Samples||{}
+const decoded=new Map(),pending=new Map()
+let grand=true,failed=false
+export function instrument(enabled){
+ grand=enabled
+ failed=false
+ if(!grand)decoded.clear()
+}
+export function fallback(){return failed}
+function anchor(p){return 3*Math.round(p/3)}
+const key=(p,level)=>anchor(p)+(level>=.8?11000:6000)
+function touch(k,buf){
+ decoded.delete(k)
+ decoded.set(k,buf)
+ // Bound the PCM cache on tablets. Voices keep their buffer until note-off.
+ if(decoded.size>20)decoded.delete(decoded.keys().next().value)
+}
+async function decode(k){
+ if(decoded.has(k))return
+ if(pending.has(k))return pending.get(k)
+ const job=(async()=>{
+  try{
+   const data=Uint8Array.from(atob(clips[k]),c=>c.charCodeAt(0))
+   const buf=await ac.decodeAudioData(data.buffer)
+   if(grand)touch(k,buf)
+  }catch{failed=true}
+  finally{pending.delete(k)}
+ })()
+ pending.set(k,job)
+ return job
+}
+function nearest(p,level){
+ const exact=key(p,level)
+ if(decoded.has(exact))return exact
+ let best,distance=Infinity
+ for(const k of decoded.keys()){
+  const d=Math.abs(k%1000-p)+((k>10000)!==(exact>10000)?3:0)
+  if(d<distance&&d<=5){best=k;distance=d}
+ }
+ return best
+}
+let horizon=0
+export function prepare(notes,t,mode,force=false){
+ if(!grand||!ac||!force&&t<horizon)return
+ horizon=t+.6
+ const keys=new Set()
+ for(const n of notes){
+  if(n.at>t+3.5||keys.size>=16)break
+  if(n.end<=t||mode===1-n.h)continue
+  keys.add(key(n.p,n.h?.67:.91))
+  for(const p of n.grace||[])keys.add(key(p,.6))
+ }
+ for(const k of keys)if(decoded.has(k))touch(k,decoded.get(k))
+ return Promise.all([...keys].map(decode))
+}
+export async function audition(p){
+ await unlock()
+ if(grand)await decode(key(p,1))
+ sound(p,clock(),1.1,1)
+}
 let ac,bus,bank=new Map()
 export const clock=()=>ac?.currentTime||0
 export function reset(){
  if(!ac)return
+ horizon=0
  bus?.disconnect();bus=ac.createGain();bus.gain.value=.56;bus.connect(ac.destination)
 }
 export async function unlock(){
@@ -29,7 +90,30 @@ function sample(p){
 export function sound(p,when,dur,level=1){
  if(!ac)return
  let s=ac.createBufferSource(),g=ac.createGain()
- s.buffer=sample(p);s.connect(g);g.connect(bus)
+ s.connect(g);g.connect(bus)
+ if(grand){
+  const k=nearest(p,level)
+  if(k){
+   const buf=decoded.get(k)
+   touch(k,buf)
+   s.buffer=buf
+   const ratio=2**((p-k%1000)/12),start=Math.max(clock(),when)
+   s.playbackRate.value=ratio
+   // Remove the MP3 encoder lead-in, retaining the hammer transient.
+   const offset=.026,tail=(buf.duration-offset)/ratio
+   const release=p>=90?.45:p<52?.095:.07
+   const gain=level*(k>10000?1.05:1.18)*Math.min(1.42,1+Math.max(0,p-74)*.014)
+   const off=start+Math.min(Math.max(.05,dur),tail-.35)
+   g.gain.setValueAtTime(gain,start)
+   g.gain.setTargetAtTime(0,off,release)
+   g.gain.setTargetAtTime(0,start+tail-.25,.038)
+   s.start(start,offset)
+   s.stop(Math.min(start+tail,off+release*8))
+   return
+  }
+  failed=true
+ }
+ s.buffer=sample(p)
  let at=Math.max(clock(),when)
  g.gain.setValueAtTime(level,at);g.gain.setTargetAtTime(0,at+Math.max(.04,dur),.047)
  s.start(at);s.stop(at+dur+.35)

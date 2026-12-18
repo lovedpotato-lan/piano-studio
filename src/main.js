@@ -1,17 +1,22 @@
+import {role,connect} from './lan'
 import {pdfScore} from './pdf'
 import {demo,timeline,portable,validate,xml,clip,name,span} from './music'
 import {keyboard} from './hands'
 import {engrave} from './score'
-import {unlock,clock,sound,click,reset} from './audio'
+import {unlock,clock,sound,click,reset,prepare,audition,instrument,fallback} from './audio'
 const $=id=>document.getElementById(id),all=q=>[...document.querySelectorAll(q)]
 const icons={play:'M6 4L20 12 6 20Z',pause:'M6 4h4v16H6zM14 4h4v16h-4z',prev:'M5 5v14M19 5L8 12l11 7z',next:'M19 5v14M5 5l11 7-11 7z',metro:'M4 20L9 4h6l5 16zM12 16l7-12M8 16h8',loop:'M4 10V8q0-3 3-3h12l-3-3m3 3-3 3M20 14v2q0 3-3 3H5l3 3m-3-3 3-3',edit:'M4 16L16 4l4 4L8 20H4zM13 7l4 4M13 20h8',prefs:'M3 6h4m4 0h10M3 17h10m4 0h4M7 3h4v6H7zM13 14h4v6h-4z'}
 function icon(k){return '<svg width="22" height="22" viewBox="0 0 24 24" fill="'+(['play','pause','next','prev'].includes(k)?'currentColor':'none')+'" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="'+icons[k]+'"/></svg>'}
 for(let k of Object.keys(icons))if($(k))$(k).insertAdjacentHTML('afterbegin',icon(k))
 let opt={opacity:.75,names:true,fingers:true,hints:true,paper:false,met:false,volume:.45,countin:false,pedal:true,tempo:null,...JSON.parse(localStorage.options||'{}')}
 delete opt.speed
+instrument(opt.grand!==false)
+let attempt=0,starting=false
 let piano=keyboard($('piano')),song,tl,pos=0,index=0,mode=2,loop=null,reps=0,playing=false,origin=0,offset=0,rate=1,prepared=0
 let pageKey='',paint,beatKey='',stamp='',timer,frame,db,id,saveTimer,noticeTimer
 function toast(s){$('toast').hidden=false;$('toast').textContent=s;clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>$('toast').hidden=true,1800)}
+let lan
+const newId=()=>crypto.randomUUID?.()||Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('')
 function barAt(t){return Math.max(0,song.bars.findIndex(b=>t<b.end-.000001))}
 function fmt(t){return Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0')}
 function apply(){
@@ -60,12 +65,14 @@ function seek(t){
 }
 function remember(){if(id){let i=barAt(Math.min(pos,tl.time-.001)),b=song.bars[i];localStorage['pos'+id]=pos;localStorage['beat'+id]=JSON.stringify([i,(pos-b.start)/b.sec])}}
 function pause(){
+ attempt++;starting=false
  if(playing)pos=clip(offset+Math.max(0,clock()-origin)*rate,0,tl.time-.001)
  playing=false;clearInterval(timer);cancelAnimationFrame(frame);reset()
  $('play').innerHTML=icon('play');$('play').setAttribute('aria-label','播放');$('count').textContent='';remember()
 }
 function limit(){return loop?song.bars[loop.b].end:tl.time}
 function schedule(){
+ prepare(tl.all,offset+Math.max(0,clock()-origin)*rate,mode)
  let hi=Math.min(limit(),offset+(clock()+.15-origin)*rate)
  if(hi<prepared)return
  for(let n of tl.all){
@@ -111,9 +118,21 @@ function begin(countin){
 }
 async function play(countin=true){
  if(opt.tempo===0){toast('0 BPM 已暂停，请调高速度或点原速');return}
- try{await unlock();if(!playing&&opt.tempo!==0)begin(countin&&opt.countin)}catch(e){pause();toast('无法开启声音，请再点一次播放');console.error(e)}
+ const ticket=++attempt
+ starting=true
+ $('play').setAttribute('aria-label','正在准备音色')
+ $('play').innerHTML=icon('pause')
+ try{
+  await unlock()
+  if(ticket!==attempt)return
+  await prepare(tl.all,pos,mode,true)
+  if(ticket!==attempt)return
+  starting=false
+  if(fallback())toast('部分录音无法解码，已启用备用音色')
+  if(!playing&&opt.tempo!==0)begin(countin&&opt.countin)
+ }catch(e){if(ticket===attempt){pause();toast('无法开启声音，请再点一次播放');console.error(e)}}
 }
-$('play').onclick=()=>playing?pause():play()
+$('play').onclick=()=>playing||starting?pause():play()
 $('prev').onclick=()=>seekBar(index-1);$('next').onclick=()=>seekBar(index+1)
 $('scrub').oninput=e=>seek(+e.target.value)
 function syncTempo(b){
@@ -163,8 +182,16 @@ function panel(title,html,wide=false){
 function close(){$('panel').close();render(true)}
 $('close').onclick=close
 $('prefs').onclick=()=>{
- panel('练习设置','<div class="row">'+Object.entries({countin:'预备一小节',names:'键名',fingers:'指法数字',hints:'下一音提示',paper:'白底乐谱',pedal:'踏板标记'}).map(([k,v])=>'<label><input id="'+k+'" type="checkbox" '+(opt[k]?'checked':'')+'>'+v+'</label>').join('')+'</div><div class="row"><label>双手不透明度<input id="opacity" type="range" min="0" max="1" step=".05" value="'+opt.opacity+'"></label><label>节拍器音量<input id="volume" type="range" min="0" max="1" step=".05" value="'+opt.volume+'"></label></div><p>指法数字从拇指 1 到小指 5。左手蓝色，右手橙色。轻点乐谱可跳到该音。自动指法供参考，请以老师示范为准。</p><p id="offline"></p><p>琴伴 2.0　<a href="update.html">检查更新</a></p><a href="licenses.txt" target="_blank">开源组件</a>')
+ panel('练习设置','<div class="row"><label>钢琴音色 <select id="voice"><option value="grand">Yamaha C5 · 三角钢琴实录</option><option value="synth">合成钢琴 · 原版</option></select></label><button id="listen">试听</button></div><small>Salamander Grand Piano V3 · Alexander Holm · CC BY 3.0</small><div class="row">'+Object.entries({countin:'预备一小节',names:'键名',fingers:'指法数字',hints:'下一音提示',paper:'白底乐谱',pedal:'踏板标记'}).map(([k,v])=>'<label><input id="'+k+'" type="checkbox" '+(opt[k]?'checked':'')+'>'+v+'</label>').join('')+'</div><div class="row"><label>双手不透明度<input id="opacity" type="range" min="0" max="1" step=".05" value="'+opt.opacity+'"></label><label>节拍器音量<input id="volume" type="range" min="0" max="1" step=".05" value="'+opt.volume+'"></label></div><p>指法数字从拇指 1 到小指 5。左手蓝色，右手橙色。轻点乐谱可跳到该音。自动指法供参考，请以老师示范为准。</p><p id="offline"></p><p>琴伴 2.1　<a href="update.html">检查更新</a></p><a href="licenses.txt" target="_blank">组件和音源授权</a>')
+ $('voice').value=opt.grand===false?'synth':'grand'
+ $('voice').onchange=e=>{opt.grand=e.target.value==='grand';instrument(opt.grand);reset();apply()}
+ $('listen').onclick=async()=>{try{await audition(60);if(fallback())toast('当前使用备用音色')}catch{toast('无法开启声音，请再点一次')}}
  all('#body input').forEach(el=>el.oninput=()=>{opt[el.id]=el.type==='checkbox'?el.checked:+el.value;apply();render(true)})
+ if(role){
+ $('offline').textContent=role==='mac'?'同步模式 · 在此窗口选曲，iPad 刷新后跟随。':'同步模式 · 轻点「从 Mac 刷新」获取当前曲目，本机指法修改会另存一份。'
+ $('offline').nextElementSibling.remove()
+ return
+ }
  $('offline').textContent=navigator.serviceWorker?.controller?'已缓存，可离线练习':'首次联网打开后，请等待离线缓存完成。'
 }
 $('loop').onclick=()=>{
@@ -186,7 +213,15 @@ function request(key,value){
  })
 }
 async function save(){
- try{await request(id,portable(song));localStorage.current=id}catch{toast('本机储存失败，请导出备份')}
+ try{
+ if(role==='ipad'&&id.startsWith('mac-')){
+  id=newId();song.title+=' · 本机修改'
+  $('title').textContent=song.title
+ }
+ const raw=portable(song)
+ await request(id,raw);localStorage.current=id
+ lan?.publish(raw)
+ }catch{toast('本机储存失败，请导出备份')}
 }
 function load(s,k){
  validate(s);pause();id=k;song=s;mode=2;loop=null;reps=0
@@ -194,7 +229,7 @@ function load(s,k){
  $('title').textContent=s.title;$('scrub').max=tl.time
  let saved=JSON.parse(localStorage['beat'+id]||'null')
  if(saved)pos=clip(locate(...saved),0,tl.time-.001)
- localStorage.current=id;piano.setup(tl.all);apply();render(true)
+ localStorage.current=id;piano.setup(tl.all);apply();render(true);lan?.publish(portable(song))
 }
 function download(data,title){
  let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}))
@@ -218,6 +253,9 @@ async function refreshSongs(){
 }
 $('library').onclick=async()=>{
  panel('我的曲库','<div class="row"><button class="primary" id="import">导入 PDF 或曲目</button><input type="file" accept=".pdf,.json,.mxl,.xml,.musicxml" hidden id="file"><button id="refresh">刷新曲库</button></div><p id="status" role="status"></p><div id="songs"></div><div class="row"><button id="export">导出当前曲目</button><button id="backup">备份曲库</button></div><p>选择或拖入矢量 PDF、练习包、MusicXML 或 MXL。识别在本机完成，导入后自动打开并保存。扫描件和其他版式请在 Mac 上用「PDF 识谱.command」转换。</p><p>换设备时，请先导出曲目。iPad 请从主屏幕打开应用后导入。</p>')
+ if(role){
+ $('backup').parentElement.nextElementSibling.nextElementSibling.textContent=role==='mac'?'此窗口选曲后，请在已配对的 iPad 刷新。':'点顶部「从 Mac 刷新」读取当前曲目。这里的修改只保存在本机。'
+ }
  const fileInput=$('file'),status=$('status')
  $('refresh').onclick=async()=>{await refreshSongs();status.textContent='已刷新本机曲库'}
  $('import').onclick=()=>fileInput.click()
@@ -251,7 +289,7 @@ $('library').onclick=async()=>{
  }
  }
  }
- let keys=list.map(()=>crypto.randomUUID())
+ let keys=list.map(()=>newId())
  for(let [j,s] of list.entries())await request(keys[j],portable(s))
  load(list.at(-1),keys.at(-1));close()
  toast('已保存 · '+song.bars.length+' 小节')
@@ -285,7 +323,7 @@ function editor(i,selected=0){
  b.n.forEach((n,k)=>{
  let e=document.createElement('button');e.className=(k===selected?'on':n.h?'lh':'rh')
  e.textContent=(n.h?'左 ':'右 ')+name(n.p)+' · '+(n.t+1)+'拍 '+(n.f?'★':'')+n.finger
- e.onclick=async()=>{editor(i,k);await unlock();sound(n.p,clock(),.5)};$('events').append(e)
+ e.onclick=async()=>{editor(i,k);await audition(n.p)};$('events').append(e)
  })
  let n=b.n[selected]||{t:0,d:.5,p:60,h:0}
  $('form').innerHTML='<div class="row"><select id="hand"><option value="0">右手</option><option value="1">左手</option></select><select aria-label="音高" id="pitch">'+Array.from({length:88},(_,j)=>'<option value="'+(j+21)+'">'+name(j+21)+'</option>').join('')+'</select><select id="finger"><option value="0">自动指法</option>'+[1,2,3,4,5].map(x=>'<option value="'+x+'">指定 '+x+' 指</option>').join('')+'</select></div><div class="row"><label>起拍<input type="number" id="onset" step=".25" min="1" value="'+(1+n.t)+'"></label><label>时值<input type="number" id="duration" step=".25" min=".0625" value="'+n.d+'"></label><label><input id="tie" type="checkbox" '+(n.tie?'checked':'')+'>延音线</label></div><small>时值以四分音符为 1 拍，本小节共 '+span(b)+' 拍</small><div class="row"><button class="primary" id="update">保存修改</button><button id="add">新增音符</button><button id="remove">删除音符</button></div>'
@@ -307,6 +345,19 @@ async function start(){
  db=await new Promise((ok,no)=>{let r=indexedDB.open('piano-studio',1);r.onupgradeneeded=()=>r.result.createObjectStore('songs');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})
  k=localStorage.current||'demo';s=JSON.parse(await request(k)||'null')
  }catch{}
+ if(role){
+  lan=connect({panel,close,toast,receive:async(data,key)=>{
+   validate(data)
+   try{await request(key,portable(data))}catch{toast('本机曲库无法保存')}
+   load(data,key)
+  }})
+  if(s)load(s,k)
+  else if(role==='ipad')load(demo(),'demo')
+  if(role==='ipad'||!s)await lan.start()
+  if(!song)load(demo(),'demo')
+  if(role==='mac'&&!await request('demo').catch(()=>null))await request('demo',portable(demo())).catch(()=>{})
+  return
+ }
  if(s)load(s,k);else{load(demo(),'demo');await save()}
  if('serviceWorker' in navigator&&location.protocol!=='file:'){
  const sw=navigator.serviceWorker

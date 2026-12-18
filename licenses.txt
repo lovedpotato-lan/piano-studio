@@ -152,3 +152,13 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
+
+Salamander Grand Piano V3 — Yamaha C5
+Recordings © Alexander Holm. Licensed under Creative Commons Attribution 3.0 Unported
+https://creativecommons.org/licenses/by/3.0/
+Original collection https://archive.org/details/SalamanderGrandPianoV3
+MP3 distribution https://www.npmjs.com/package/@audio-samples/piano-mp3-velocity6
+and https://www.npmjs.com/package/@audio-samples/piano-mp3-velocity11 (1.0.5).
+Changes for this app: selected 30 notes each at velocity layers 6 and 11,
+removed MP3 metadata and trimmed long tails to 5–9 seconds. Playback uses
+pitch shifting, gain changes, attack offset and release envelopes.
