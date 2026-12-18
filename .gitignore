@@ -1,0 +1,10 @@
+.DS_Store
+node_modules/
+mac/Package
+*.pdf
+*.omr
+*.mxl
+*.musicxml
+*.piano.json
+*.log
+私人曲库/

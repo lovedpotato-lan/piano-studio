@@ -1,0 +1,16 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#101724"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon.png"><link rel="icon" href="icon.png"><title>琴伴 · 钢琴跟练</title><link rel="stylesheet" href="style.css"></head>
+<body><main>
+<header><button id="library" class="brand"><img src="icon.png" alt="">曲库</button><div id="title"></div><button id="edit">校谱与指法</button><button id="prefs">设置</button></header>
+<section id="sheet"><div id="score"></div><div id="count"></div></section>
+<div id="strip"><span id="position"></span><div id="beats"></div><span id="ped"></span><span id="time"></span></div>
+<section id="piano"><div id="keys"></div><canvas></canvas><div id="digits"></div></section>
+<footer><input id="scrub" type="range" min="0" step=".01" value="0" aria-label="播放位置">
+<div class="controls">
+ <div class="transport"><button id="prev" aria-label="上一小节"></button><button id="play" aria-label="播放"></button><button id="next" aria-label="下一小节"></button></div>
+ <div id="modes"><button data-mode="1">左手</button><button data-mode="2">双手</button><button data-mode="0">右手</button></div>
+ <div class="speed"><div><strong id="percent"></strong><span id="bpm"></span></div><input id="speed" type="range" min="25" max="125" step="5" value="100" aria-label="速度"></div>
+ <div class="tools"><button id="metro">节拍器</button><button id="loop">循环</button></div>
+</div></footer></main>
+<dialog id="panel"><div class="panelHead"><h2></h2><button id="close" aria-label="关闭">×</button></div><div id="body"></div></dialog>
+<div id="toast" role="status" hidden></div>
+<script src="app.js"></script></body></html>
