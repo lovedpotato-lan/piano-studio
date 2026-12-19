@@ -111,13 +111,30 @@ export function timeline(song,tempo){
  })
  all.sort((a,b)=>a.at-b.at||a.p-b.p)
  for(let h of [0,1])fingering(all.filter(n=>n.h===h),h)
- let prior=new Map()
+ let prior=new Map(),sustained=new Set()
  for(let n of all){
  let k=n.p+1000*n.h,p=prior.get(k)
- if(n.tie&&p&&Math.abs(p.until-n.at)<.001){p.until=n.end;n.finger=n.f||p.finger}
+ if(n.tie&&p&&Math.abs(p.until-n.at)<.001){sustained.add(n);p.until=n.end;n.finger=n.f||p.finger}
  else prior.set(k,n)
  }
- return {all,ticks,time}
+ // Use one attack list for sound, key travel and finger articulation.
+ const strikes=[]
+ for(const n of all){
+  if(sustained.has(n))continue
+  const b=song.bars[n.i],base=n.at
+  const roll=n.roll?b.n.filter(m=>m.h===n.h&&m.t===n.t&&m.p<n.p).length*.024:0
+  let at=base+roll
+  for(const pitch of n.grace||[]){
+   const finger=clip(n.finger+Math.sign(pitch-n.p)*(n.h?-1:1),1,5)
+   strikes.push({at,base,end:at+.05,release:at+.042,up:at+.042,h:n.h,finger,p:pitch,level:.6,source:n})
+   at+=.055
+  }
+  const d=n.until-base
+  const release=at+d*(n.short?.45:.93)
+  strikes.push({at,base,end:release+(!n.short&&b.pedal?.13:0),release,up:release,h:n.h,finger:n.finger,p:n.p,level:n.h?.67:.91,source:n})
+ }
+ strikes.sort((a,b)=>a.at-b.at||a.p-b.p)
+ return {all,ticks,time,strikes}
 }
 export function portable(song){
  return JSON.stringify(song,(k,v)=>['at','scoreAt','end','sec','start','until','finger','i'].includes(k)?undefined:v)

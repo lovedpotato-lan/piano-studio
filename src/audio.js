@@ -48,7 +48,7 @@ export function prepare(notes,t,mode,force=false){
  for(const n of notes){
   if(n.at>t+3.5||keys.size>=16)break
   if(n.end<=t||mode===1-n.h)continue
-  keys.add(key(n.p,n.h?.67:.91))
+  keys.add(key(n.p,n.level??(n.h?.67:.91)))
   for(const p of n.grace||[])keys.add(key(p,.6))
  }
  for(const k of keys)if(decoded.has(k))touch(k,decoded.get(k))
@@ -61,6 +61,18 @@ export async function audition(p){
 }
 let ac,bus,bank=new Map()
 export const clock=()=>ac?.currentTime||0
+// Match the frame about to be displayed with the sound reaching the output.
+// Estimate one display frame ahead, allowing for the residual hammer onset.
+export function heardClock(){
+ if(!ac)return 0
+ const now=clock(),stamp=ac.getOutputTimestamp?.()
+ const target=performance.now()+12-(grand?11:2)
+ if(stamp?.performanceTime>0&&Math.abs(target-stamp.performanceTime)<500){
+  const estimate=stamp.contextTime+(target-stamp.performanceTime)/1000
+  if(estimate<=now+.025&&estimate>=now-.7)return estimate
+ }
+ return now-Math.min(.5,ac.outputLatency||ac.baseLatency||0)
+}
 export function reset(){
  if(!ac)return
  horizon=0

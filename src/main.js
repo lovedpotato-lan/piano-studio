@@ -3,7 +3,7 @@ import {pdfScore} from './pdf'
 import {demo,timeline,portable,validate,xml,clip,name,span} from './music'
 import {keyboard} from './hands'
 import {engrave} from './score'
-import {unlock,clock,sound,click,reset,prepare,audition,instrument,fallback} from './audio'
+import {unlock,clock,heardClock,sound,click,reset,prepare,audition,instrument,fallback} from './audio'
 const $=id=>document.getElementById(id),all=q=>[...document.querySelectorAll(q)]
 const icons={play:'M6 4L20 12 6 20Z',pause:'M6 4h4v16H6zM14 4h4v16h-4z',prev:'M5 5v14M19 5L8 12l11 7z',next:'M19 5v14M5 5l11 7-11 7z',metro:'M4 20L9 4h6l5 16zM12 16l7-12M8 16h8',loop:'M4 10V8q0-3 3-3h12l-3-3m3 3-3 3M20 14v2q0 3-3 3H5l3 3m-3-3 3-3',edit:'M4 16L16 4l4 4L8 20H4zM13 7l4 4M13 20h8',prefs:'M3 6h4m4 0h10M3 17h10m4 0h4M7 3h4v6H7zM13 14h4v6h-4z'}
 function icon(k){return '<svg width="22" height="22" viewBox="0 0 24 24" fill="'+(['play','pause','next','prev'].includes(k)?'currentColor':'none')+'" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="'+icons[k]+'"/></svg>'}
@@ -26,7 +26,7 @@ function apply(){
  all('[data-mode]').forEach(el=>{el.classList.toggle('on',+el.dataset.mode===mode);el.setAttribute('aria-pressed',+el.dataset.mode===mode)})
  pageKey='';stamp=''
 }
-function render(instant=false){
+function render(instant=false,lead=0){
  let t=clip(pos,0,tl.time-.00001)
  index=barAt(t);let b=song.bars[index],beat=(t-b.start)/b.sec
  let group=innerWidth<550?1:innerWidth<840?3:4
@@ -39,7 +39,9 @@ function render(instant=false){
  try{paint=engrave($('score'),song.bars,start,count,mode,opt,seekBar)}
  catch(e){console.error(e);$('score').textContent='谱面排版异常，可打开校谱核对音符';paint=null}
  }
- let active=tl.all.filter(n=>mode!==1-n.h&&n.at<=t+.00001&&t<n.end-.000001&&(!n.short||t<n.at+.5*(n.end-n.at)))
+ let active=tl.all.filter(n=>mode!==1-n.h&&n.at<=t+.000001&&t<n.end-.000001&&(!n.short||t<n.at+.45*(n.end-n.at)))
+ if(active.some(n=>n.roll))active=active.filter(n=>!n.roll||t+.000001>=n.at+b.n.filter(m=>m.h===n.h&&m.t===n.t&&m.p<n.p).length*.024)
+ if(lead<0)active=[]
  let beatStep=Math.floor(beat*b.unit/4)
  let s=[index,beatStep,...active.map(n=>n.h+':'+n.p+':'+n.t)].join(',')
  if(stamp!==s||instant){
@@ -50,7 +52,7 @@ function render(instant=false){
  $('ped').textContent=opt.pedal&&b.pedal?'Ped.':''
  }
  $('time').textContent=fmt(t)+' / '+fmt(tl.time)
- $('scrub').value=t;piano.draw(t,active,mode,opt,instant)
+ $('scrub').value=t;piano.draw(t+lead,mode,opt)
 }
 function locate(i,t=0){
  let b=song.bars[clip(i,0,song.bars.length-1)]
@@ -66,23 +68,20 @@ function seek(t){
 function remember(){if(id){let i=barAt(Math.min(pos,tl.time-.001)),b=song.bars[i];localStorage['pos'+id]=pos;localStorage['beat'+id]=JSON.stringify([i,(pos-b.start)/b.sec])}}
 function pause(){
  attempt++;starting=false
- if(playing)pos=clip(offset+Math.max(0,clock()-origin)*rate,0,tl.time-.001)
+ if(playing)pos=clip(offset+Math.max(0,heardClock()-origin)*rate,0,tl.time-.001)
  playing=false;clearInterval(timer);cancelAnimationFrame(frame);reset()
  $('play').innerHTML=icon('play');$('play').setAttribute('aria-label','播放');$('count').textContent='';remember()
 }
 function limit(){return loop?song.bars[loop.b].end:tl.time}
 function schedule(){
- prepare(tl.all,offset+Math.max(0,clock()-origin)*rate,mode)
+ prepare(tl.strikes,offset+Math.max(0,clock()-origin)*rate,mode)
  let hi=Math.min(limit(),offset+(clock()+.15-origin)*rate)
  if(hi<prepared)return
- for(let n of tl.all){
+ for(let n of tl.strikes){
  if(n.at>=hi)break
- if(n.at<prepared||mode===1-n.h||n.tie&&n.at>offset+.00001)continue
- let b=song.bars[n.i],when=origin+(n.at-offset)/rate
- let dur=(Math.min(n.until,limit())-n.at)/rate
- if(n.roll)when+=b.n.filter(m=>m.h===n.h&&m.t===n.t&&m.p<n.p).length*.024
- if(n.grace?.length){n.grace.forEach((p,j)=>sound(p,when+.055*j,.05,.6));when+=.055*n.grace.length}
- sound(n.p,when,n.short?dur*.45:dur*.93+(b.pedal?.13:0),n.h?.67:.91)
+ if(n.at<prepared||mode===1-n.h)continue
+ const when=origin+(n.at-offset)/rate
+ sound(n.p,when,(Math.min(n.end,limit())-n.at)/rate,n.level)
  }
  if(opt.met)for(let k of tl.ticks)if(k.at>=prepared&&k.at<hi&&k.at<limit())click(origin+(k.at-offset)/rate,k.first,opt.volume)
  prepared=hi
@@ -90,17 +89,18 @@ function schedule(){
 function begin(countin){
  playing=true;reset();offset=pos;rate=1;prepared=pos
  let b=song.bars[barAt(pos)],unit=b.sec*4/b.unit/rate
- origin=clock()+.045
+ origin=clock()+(countin?.12:.045)
  if(countin){
  for(let i=0;i<b.beats;i++)click(origin+i*unit,!i,opt.volume)
  origin+=unit*b.beats
  }
- for(let n of tl.all)if(n.at<pos-.00001&&n.end>pos+.00001&&mode!==1-n.h)sound(n.p,origin,(n.end-pos)/rate,.65)
+ for(let n of tl.strikes)if(n.at<pos-.00001&&n.release>pos+.00001&&mode!==1-n.h)sound(n.p,origin,(n.end-pos)/rate,n.level)
  $('play').innerHTML=icon('pause');$('play').setAttribute('aria-label','暂停')
  schedule();timer=setInterval(schedule,35)
+ let last=-Infinity
  function tick(){
  if(!playing)return
- let delta=clock()-origin
+ let delta=last=Math.max(last,heardClock()-origin)
  $('count').textContent=delta<0&&countin?Math.min(b.beats,Math.ceil(-delta/unit)):''
  pos=offset+Math.max(0,delta)*rate
  if(pos>=limit()){
@@ -112,7 +112,7 @@ function begin(countin){
  }
  pos=loop?locate(loop.a):0;reps=0;render(true);remember();return
  }
- render();frame=requestAnimationFrame(tick)
+ render(false,offset<.00001?Math.min(0,delta):0);frame=requestAnimationFrame(tick)
  }
  tick()
 }
@@ -125,7 +125,7 @@ async function play(countin=true){
  try{
   await unlock()
   if(ticket!==attempt)return
-  await prepare(tl.all,pos,mode,true)
+  await prepare(tl.strikes,pos,mode,true)
   if(ticket!==attempt)return
   starting=false
   if(fallback())toast('部分录音无法解码，已启用备用音色')
@@ -147,6 +147,7 @@ function retime(value){
  let b=song.bars[barAt(pos)],beat=(pos-b.start)/b.sec
  opt.tempo=value
  tl=timeline(song,opt.tempo)
+ piano.retime(tl.strikes)
  pos=b.start+beat*b.sec
  $('scrub').max=tl.time
  localStorage.options=JSON.stringify(opt)
@@ -182,7 +183,7 @@ function panel(title,html,wide=false){
 function close(){$('panel').close();render(true)}
 $('close').onclick=close
 $('prefs').onclick=()=>{
- panel('练习设置','<div class="row"><label>钢琴音色 <select id="voice"><option value="grand">Yamaha C5 · 三角钢琴实录</option><option value="synth">合成钢琴 · 原版</option></select></label><button id="listen">试听</button></div><small>Salamander Grand Piano V3 · Alexander Holm · CC BY 3.0</small><div class="row">'+Object.entries({countin:'预备一小节',names:'键名',fingers:'指法数字',hints:'下一音提示',paper:'白底乐谱',pedal:'踏板标记'}).map(([k,v])=>'<label><input id="'+k+'" type="checkbox" '+(opt[k]?'checked':'')+'>'+v+'</label>').join('')+'</div><div class="row"><label>双手不透明度<input id="opacity" type="range" min="0" max="1" step=".05" value="'+opt.opacity+'"></label><label>节拍器音量<input id="volume" type="range" min="0" max="1" step=".05" value="'+opt.volume+'"></label></div><p>指法数字从拇指 1 到小指 5。左手蓝色，右手橙色。轻点乐谱可跳到该音。自动指法供参考，请以老师示范为准。</p><p id="offline"></p><p>琴伴 2.1　<a href="update.html">检查更新</a></p><a href="licenses.txt" target="_blank">组件和音源授权</a>')
+ panel('练习设置','<div class="row"><label>钢琴音色 <select id="voice"><option value="grand">Yamaha C5 · 三角钢琴实录</option><option value="synth">合成钢琴 · 原版</option></select></label><button id="listen">试听</button></div><small>Salamander Grand Piano V3 · Alexander Holm · CC BY 3.0</small><div class="row">'+Object.entries({countin:'预备一小节',names:'键名',fingers:'指法数字',hints:'下一音提示',paper:'白底乐谱',pedal:'踏板标记'}).map(([k,v])=>'<label><input id="'+k+'" type="checkbox" '+(opt[k]?'checked':'')+'>'+v+'</label>').join('')+'</div><div class="row"><label>双手不透明度<input id="opacity" type="range" min="0" max="1" step=".05" value="'+opt.opacity+'"></label><label>节拍器音量<input id="volume" type="range" min="0" max="1" step=".05" value="'+opt.volume+'"></label></div><p>指法数字从拇指 1 到小指 5。左手蓝色，右手橙色。轻点乐谱可跳到该音。自动指法供参考，请以老师示范为准。</p><p id="offline"></p><p>琴伴 2.2　<a href="update.html">检查更新</a></p><a href="licenses.txt" target="_blank">组件和音源授权</a>')
  $('voice').value=opt.grand===false?'synth':'grand'
  $('voice').onchange=e=>{opt.grand=e.target.value==='grand';instrument(opt.grand);reset();apply()}
  $('listen').onclick=async()=>{try{await audition(60);if(fallback())toast('当前使用备用音色')}catch{toast('无法开启声音，请再点一次')}}
@@ -229,7 +230,7 @@ function load(s,k){
  $('title').textContent=s.title;$('scrub').max=tl.time
  let saved=JSON.parse(localStorage['beat'+id]||'null')
  if(saved)pos=clip(locate(...saved),0,tl.time-.001)
- localStorage.current=id;piano.setup(tl.all);apply();render(true);lan?.publish(portable(song))
+ localStorage.current=id;piano.setup(tl.strikes);apply();render(true);lan?.publish(portable(song))
 }
 function download(data,title){
  let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}))
@@ -336,7 +337,7 @@ function editor(i,selected=0){
  if(action==='add')b.n.push(v);else b.n[selected]=v
  }else{if(!confirm('删除所选音符？'))return;b.n.splice(selected,1)}
  b.n.sort((a,b)=>a.t-b.t||a.h-b.h||a.p-b.p)
- tl=timeline(song,opt.tempo);piano.setup(tl.all);pageKey='';pos=b.start;render(true);await save();editor(i,Math.max(0,b.n.indexOf(v)));$('msg').textContent='修改已保存。'
+ tl=timeline(song,opt.tempo);piano.setup(tl.strikes);pageKey='';pos=b.start;render(true);await save();editor(i,Math.max(0,b.n.indexOf(v)));$('msg').textContent='修改已保存。'
  }
 }
 async function start(){
